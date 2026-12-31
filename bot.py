@@ -88,6 +88,11 @@ async def main():
         except Exception as e:
             log.error("ОШИБКА загрузки cog cinema: %s", e)
         try:
+            await bot.load_extension("cogs.cinema_activity")
+            log.info("Cog cinema_activity загружен")
+        except Exception as e:
+            log.error("ОШИБКА загрузки cog cinema_activity: %s", e)
+        try:
             await bot.load_extension("cogs.rp")
             log.info("Cog rp загружен")
         except Exception as e:

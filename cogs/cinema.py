@@ -76,6 +76,24 @@ def clean_title(title) -> str:
     return re.sub(r"\s+", " ", str(title or "")).strip()[:MAX_TITLE]
 
 
+def fmt_pause_info(st: dict, guild: discord.Guild | None = None) -> str:
+    """Возвращает строку с информацией о паузе, или пустую строку."""
+    paused = st.get("paused_users") or {}
+    if not paused:
+        return ""
+    now = time.time()
+    lines = []
+    for uid, exp in paused.items():
+        remaining = max(0, round(exp - now))
+        if remaining > 0:
+            u = guild.get_member(int(uid)) if guild else None
+            name = u.display_name if u else f"User {uid}"
+            lines.append(f"{name}: {remaining} с")
+    if not lines:
+        return ""
+    return "Пауза: " + "; ".join(lines)
+
+
 def clean_url(url) -> str:
     """Пропускаем только http(s)-ссылки. «youtube.com/...» дополняем https://."""
     u = str(url or "").strip()
@@ -237,7 +255,7 @@ def _mentions_text(uids, limit: int = 800) -> str:
     return text
 
 
-def build_embed(guild_id: int, st: dict) -> discord.Embed:
+def build_embed(guild_id: int, st: dict, guild: discord.Guild | None = None) -> discord.Embed:
     current = st.get("current")
     queue = st.get("queue") or []
     going = st.get("going") or []
@@ -291,6 +309,10 @@ def build_embed(guild_id: int, st: dict) -> discord.Embed:
         embed.add_field(name="Сбор", value="пока никого — жми «🙋 Иду»", inline=False)
 
     embed.set_footer(text=f"Плей/пауза — внутри Watch Together · сборка {BUILD}")
+    # Добавляем поле про паузу вниз эмбеда
+    pause_info = fmt_pause_info(st, guild)
+    if pause_info:
+        embed.add_field(name="⏸ Пауза", value=pause_info, inline=False)
     return embed
 
 
@@ -310,7 +332,7 @@ async def _ensure_panel(guild, st: dict, post_new: bool = False):
     ch = guild.get_channel(int(st.get("text_channel_id") or 0))
     if ch is None:
         return None
-    embed = build_embed(guild.id, st)
+    embed = build_embed(guild.id, st, guild)
     mid = int(st.get("panel_message_id") or 0)
     if mid:
         try:
@@ -544,6 +566,31 @@ class CinemaPanel(discord.ui.View):
         await _refresh_panel(guild, st)
         await interaction.followup.send(f"⏭ Следующий: **{current['title']}**.", ephemeral=True)
 
+    # 5. ⏸ Отрваться (на 2 мин) — поставит паузу ТОЛЬКО у тебя, others не заметят
+    @discord.ui.button(label="⏸ Отрваться", style=discord.ButtonStyle.secondary, custom_id="cinema_pause", row=1)
+    async def pause(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild, st, err = self._context(interaction, need_voice=True)
+        if err:
+            await interaction.response.send_message(err, ephemeral=True); return
+        # toggles pause: если уже Pauzed — разморозим на 2 мин с нуля, иначе — сразу 2 мин
+        now = time.time()
+        # чистим устаревшие записи перед работой, чтобы KV не росло вечно
+        paused = st.get("paused_users") or {}
+        paused = {u: e for u, e in paused.items() if e > now}
+        uid = str(interaction.user.id)
+        if uid in paused and now < paused[uid]:
+            # уже Pauzed и время не вышло — разморозим на 2 мин с нуля
+            paused[uid] = now + 120
+            action = "разморозить"
+        else:
+            # поставим Pauzed на 2 мин
+            paused[uid] = now + 120
+            action = "поставить паузу"
+        st["paused_users"] = paused
+        _save_state(guild.id, st)
+        await interaction.response.send_message(f"✅ {action} на 2 мин — через /кино ты вернёшься в эфир автоматически.", ephemeral=True)
+        await _refresh_panel(guild, st)
+
     # 6. ⏹ Завершить показ
     @discord.ui.button(label="⏹ Завершить", style=discord.ButtonStyle.danger, custom_id="cinema_stop", row=1)
     async def stop(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -666,7 +713,7 @@ class Cinema(commands.Cog):
                 ephemeral=True,
             ); return
         await interaction.response.send_message(
-            embed=build_embed(guild.id, st), view=CinemaPanel(), ephemeral=True
+            embed=build_embed(guild.id, st, guild), view=CinemaPanel(), ephemeral=True
         )
 
     @app_commands.command(name="cinema_add", description="Добавить фильм в очередь кинотеатра")

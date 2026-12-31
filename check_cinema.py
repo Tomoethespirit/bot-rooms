@@ -193,13 +193,14 @@ for f in emb6.fields:
 
 view = cc.CinemaPanel()
 ids = [b.custom_id for b in view.children]
-check("view has 7 buttons", len(view.children) == 7, str(len(view.children)))
+check("view has 8 buttons", len(view.children) == 8, str(len(view.children)))
 for cid in (
     "cinema_going",
     "cinema_add",
     "cinema_link",
     "cinema_start",
     "cinema_next",
+    "cinema_pause",
     "cinema_stop",
     "cinema_clear",
 ):
@@ -212,6 +213,7 @@ check("label start", "Запустить" in labels["cinema_start"], labels["cin
 check("label next", "Дальше" in labels["cinema_next"], labels["cinema_next"])
 check("label stop", "Завершить" in labels["cinema_stop"], labels["cinema_stop"])
 check("label clear", "Очистить" in labels["cinema_clear"], labels["cinema_clear"])
+check("label pause", "Отрваться" in labels["cinema_pause"], labels["cinema_pause"])
 
 check("watch together app id", cc.WATCH_TOGETHER_APP_ID == 880218394199220334)
 check("modal exists", callable(cc.CinemaAddModal))
